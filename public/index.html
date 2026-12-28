@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PayFlow — Checkout Pix & QA Demo</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #22c55e;
+      --accent-dark: #166534;
+      --primary: #1d4ed8;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: #020617;
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    main { max-width: 1040px; margin: 2rem auto; padding: 0 1.25rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+    label { display: block; font-size: 0.9rem; margin-bottom: 0.35rem; color: var(--muted); }
+    input {
+      width: 100%;
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      margin-bottom: 1rem;
+      font-size: 1rem;
+    }
+    button {
+      background: var(--primary);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.1rem;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.92; }
+    button.success { background: var(--accent-dark); }
+    button.secondary { background: #334155; }
+    .hidden { display: none; }
+    .error {
+      background: #450a0a;
+      border: 1px solid var(--danger);
+      color: #fecaca;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .badge-pending { background: #854d0e; color: #fef08a; }
+    .badge-paid { background: #14532d; color: #bbf7d0; }
+    .product-card {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .price { font-size: 1.15rem; font-weight: 700; color: #93c5fd; }
+    .meta { font-size: 0.85rem; color: var(--muted); }
+    .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PayFlow — Checkout Pix & QA Demo</h1>
+    <div class="row">
+      <span id="user-badge" class="meta" data-testid="user-badge">Não autenticado</span>
+      <button id="logout-btn" class="secondary hidden" type="button" data-testid="logout-btn">Sair</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-section" class="card" aria-labelledby="login-heading">
+      <h2 id="login-heading">Acesso ao PayFlow</h2>
+      <p class="meta">Credencial demo: <code>qa@payflow.dev</code> / <code>QaPassword@2026</code></p>
+      <div id="login-error" class="error hidden" role="alert" data-testid="login-error"></div>
+      <form id="login-form">
+        <label for="email">E-mail</label>
+        <input id="email" name="email" type="email" autocomplete="username" required data-testid="email-input" />
+        <label for="password">Senha</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required data-testid="password-input" />
+        <button type="submit" data-testid="login-submit">Entrar</button>
+      </form>
+    </section>
+
+    <section id="app-section" class="hidden" aria-label="Área logada de compras e pagamentos">
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <h2 style="margin:0;">Catálogo de Produtos</h2>
+          <div class="row">
+            <span data-testid="cart-summary">Carrinho: 0 itens (R$ 0,00)</span>
+            <button id="checkout-btn" class="success" type="button" data-testid="checkout-btn">Gerar Pedido Pix</button>
+          </div>
+        </div>
+        <div id="app-error" class="error hidden" role="alert" data-testid="app-error" style="margin-top:1rem;"></div>
+        <div id="products-grid" class="grid" style="margin-top:1rem;" data-testid="products-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0;">Pedidos & Simulador de Webhook Pix</h2>
+        <div id="orders-list" data-testid="orders-list">
+          <p class="meta">Nenhum pedido criado ainda.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let authToken = '';
+    let products = [];
+    const cart = new Map();
+
+    const fmtBRL = (cents) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+    function updateCartUI() {
+      let qty = 0;
+      let total = 0;
+      for (const [id, count] of cart.entries()) {
+        const p = products.find((x) => x.id === id);
+        if (p) { qty += count; total += count * p.priceCents; }
+      }
+      document.querySelector('[data-testid="cart-summary"]').textContent = `Carrinho: ${qty} itens (${fmtBRL(total)})`;
+    }
+
+    async function loadProducts() {
+      const res = await fetch('/api/products');
+      const data = await res.json();
+      products = data.products;
+      const grid = document.getElementById('products-grid');
+      grid.innerHTML = products.map((p) => `
+        <article class="product-card" data-testid="product-${p.id}">
+          <div>
+            <strong>${p.name}</strong>
+            <div class="meta">SKU: ${p.sku} · Estoque: <span data-testid="stock-${p.id}">${p.stockQty}</span></div>
+          </div>
+          <div class="price">${fmtBRL(p.priceCents)}</div>
+          <button type="button" data-testid="add-product-${p.id}" onclick="addToCart(${p.id})">Adicionar ao carrinho</button>
+        </article>
+      `).join('');
+      updateCartUI();
+    }
+
+    window.addToCart = (id) => {
+      cart.set(id, (cart.get(id) || 0) + 1);
+      updateCartUI();
+    };
+
+    async function loadOrders() {
+      const res = await fetch('/api/orders', { headers: { Authorization: authToken } });
+      const data = await res.json();
+      const container = document.getElementById('orders-list');
+      if (!data.orders.length) {
+        container.innerHTML = '<p class="meta">Nenhum pedido criado ainda.</p>';
+        return;
+      }
+      container.innerHTML = data.orders.map((o) => `
+        <div class="product-card" style="margin-bottom:0.75rem;" data-testid="order-card-${o.id}">
+          <div class="row" style="justify-content: space-between;">
+            <strong>Pedido #${o.id} — ${fmtBRL(o.totalCents)}</strong>
+            <span class="badge ${o.status === 'PAID' ? 'badge-paid' : 'badge-pending'}" data-testid="order-status-${o.id}">${o.status}</span>
+          </div>
+          <div class="meta">Itens: ${o.items.map((i) => `${i.qty}x ${i.name}`).join(', ')}</div>
+          ${o.status === 'PENDING' ? `
+            <div class="row">
+              <button type="button" class="success" data-testid="pay-webhook-${o.id}" onclick="simulateWebhook(${o.id}, ${o.totalCents})">
+                Simular Webhook Pix (Aprovar Pagamento)
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    window.simulateWebhook = async (orderId, amountCents) => {
+      const res = await fetch('/api/webhooks/pix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: `evt_ui_${orderId}`,
+          eventType: 'payment.approved',
+          orderId,
+          amountCents
+        })
+      });
+      if (res.ok) {
+        await Promise.all([loadProducts(), loadOrders()]);
+      }
+    };
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('login-error');
+      errBox.classList.add('hidden');
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.message || 'Falha no login.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      authToken = data.authorization;
+      document.getElementById('user-badge').textContent = `Logado: ${data.user.name}`;
+      document.getElementById('logout-btn').classList.remove('hidden');
+      document.getElementById('login-section').classList.add('hidden');
+      document.getElementById('app-section').classList.remove('hidden');
+      await Promise.all([loadProducts(), loadOrders()]);
+    });
+
+    document.getElementById('checkout-btn').addEventListener('click', async () => {
+      const errBox = document.getElementById('app-error');
+      errBox.classList.add('hidden');
+      const items = [...cart.entries()].map(([productId, qty]) => ({ productId, qty }));
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authToken },
+        body: JSON.stringify({ items })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.message || 'Erro ao gerar pedido.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      cart.clear();
+      updateCartUI();
+      await loadOrders();
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      authToken = '';
+      cart.clear();
+      document.getElementById('user-badge').textContent = 'Não autenticado';
+      document.getElementById('logout-btn').classList.add('hidden');
+      document.getElementById('app-section').classList.add('hidden');
+      document.getElementById('login-section').classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>

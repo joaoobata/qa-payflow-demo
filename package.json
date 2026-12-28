@@ -1,0 +1,24 @@
+{
+  "name": "qa-payflow-demo",
+  "version": "1.0.0",
+  "description": "Aplicação real Full-Stack (Checkout, API REST, Webhooks Pix Idempotentes e UI Web) com pirâmide completa de testes QA (API, JSON Schema, OWASP Security, E2E Playwright e WCAG A11y)",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "playwright test",
+    "test:api": "playwright test tests/api",
+    "test:security": "playwright test tests/security",
+    "test:e2e": "playwright test tests/e2e",
+    "report": "playwright show-report"
+  },
+  "dependencies": {
+    "express": "^4.21.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.1",
+    "@playwright/test": "^1.49.0",
+    "ajv": "^8.17.1",
+    "typescript": "^5.6.3"
+  },
+  "author": "João Obata",
+  "license": "MIT"
+}
